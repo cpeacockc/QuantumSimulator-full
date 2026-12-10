@@ -61,80 +61,6 @@ function _jump_time(phi, propagate, r::Real, t_left::Real, norm2_end::Real; tol:
     return t_guess, φ
 end
 
-#One readout step dt of Daley's waiting-time trajectory (arXiv:1405.6694v1, Sec. III.D, Eqs. (36)-(39)) in excitation-number sectors. phi evolves under H_eff of its sector k,
-#unnormalized: ‖phi‖² is the survival since the last jump. When the survival falls below the draw r: a jump (its time by _jump_time, its channel by _jump_channel),
-#phi → L_c phi normalized in sector k−1, a new r. Heff[k+1] and Jump_ops[k+1] (the channels from sector k) are functions x -> A x.
-#jumps receives (time since the step's start, channel) per jump; krylov_error the largest KrylovKit total error of a propagation that did not converge (0 if all did)
-function _wait_advance_sectors(phi::AbstractVector,k::Integer,Heff::AbstractVector,Jump_ops::AbstractVector,dt::Real,r::Real,rng::AbstractRNG;
-                               tol::Real=1e-6,krylovdim::Integer=30,jumps=Tuple{Float64,Int}[],krylov_error=Ref(0.0))
-    #x evolved by δ under H_eff of the current sector k (k is read at each call, so it follows the jumps)
-    function propagate(x,δ)
-        y,info=exponentiate(Heff[k+1],-im*δ,x;ishermitian=false,krylovdim=krylovdim) #Krylov exponentiation From KrylovKit
-        if info.converged==0
-            krylov_error[]=max(krylov_error[],info.normres)
-        end
-        return y
-    end
-    t_left=dt                                               #the time left in the step
-    phi_end=propagate(phi,t_left)                           #the state at the step's end if no jump comes
-    while norm(phi_end)^2<r
-        #Calculate the jump time and the state at that time
-        t_1,psi=_jump_time(phi,propagate,r,t_left,norm(phi_end)^2;tol=tol)
-        psi=psi/norm(psi)
-        #Rates from the jump operators/channels of sector k
-        rates=zeros(length(Jump_ops[k+1]))
-        for c in 1:1:length(rates)
-            L_psi=Jump_ops[k+1][c](psi)
-            rates[c]=real(dot(L_psi,L_psi))
-        end
-        #Jump channels  
-        c=_jump_channel(rates,rng)
-        push!(jumps,(dt-t_left+t_1,c))
-        #the jump: L_c psi, normalized, one excitation fewer
-        phi=Jump_ops[k+1][c](psi)
-        phi=phi/norm(phi)
-        k-=1
-        #a new draw, and the rest of the timestep
-        r=rand(rng)
-        t_left-=t_1 #remove already elapsed t_1
-        phi_end=propagate(phi,t_left)
-    end
-    return phi_end,k,r
-end
-
-#A quantum trajectory by the waiting time method separated by sectors.
-# Heff[k+1]: H_eff in sector k; Jump_ops[k+1]: the channels from sector k to k−1; Ops[o][k+1]: observable o in sector k; all functions x -> A x.
-#psi_0 in sector k_0; steps of dt along t_list, readouts at the step indices t_save_index. Returns the readout times, the observables at each (obs[i][o]), the sector at each,
-#every jump's time and channel, and the largest Krylov error. on_save, if given, gets that record after each readout (read only: the trajectory is the same without it)
-function Jump_TE_sectors(psi_0::AbstractVector,k_0::Integer,Heff::AbstractVector,Jump_ops::AbstractVector,t_list::AbstractVector{<:Real},dt::Real;
-                         t_save_index=eachindex(t_list),Ops::AbstractVector=[],tol::Real=1e-6,rng::AbstractRNG=Random.default_rng(),on_save=nothing)
-    #the record: readout times, observables, sectors; every jump's time and channel; the largest Krylov error
-    times=Float64[];obs_t=Vector{Float64}[];sector_t=Int[]
-    jump_t=Float64[];jump_ch=Int[];krylov_error=Ref(0.0)
-    #the start, and the first draw r
-    phi=ComplexF64.(copy(psi_0));k=k_0
-    r=rand(rng)
-    for i in 1:1:length(t_list)
-        #step i runs from t_list[i] − dt to t_list[i]
-        step_jumps=Tuple{Float64,Int}[]
-        phi,k,r=_wait_advance_sectors(phi,k,Heff,Jump_ops,dt,r,rng;tol=tol,jumps=step_jumps,krylov_error=krylov_error)
-        for (τ,c) in step_jumps
-            push!(jump_t,t_list[i]-dt+τ)
-            push!(jump_ch,c)
-        end
-        #a readout: the normalized state, every observable in its sector
-        if i in t_save_index
-            psi=phi/norm(phi)
-            push!(times,t_list[i]);push!(sector_t,k)
-            push!(obs_t,Float64[_obs_expect(psi,op[k+1]) for op in Ops])
-            if on_save!==nothing
-                on_save((times=times,obs=obs_t,sector=sector_t,jump_times=jump_t,jump_channels=jump_ch,krylov_error=krylov_error[]))
-            end
-        end
-    end
-    return (times=times,obs=obs_t,sector=sector_t,jump_times=jump_t,jump_channels=jump_ch,krylov_error=krylov_error[])
-end
-
 
 # One step dt of the waiting-time trajectory (Daley, arXiv:1405.6694v1, Eqs. (36)-(39)).
 # phi is NOT normalized: S = ‖phi‖² is the survival since the last jump. When S falls to the draw r: jump, sector k → k−1, new r.
@@ -165,7 +91,7 @@ function _wait_advance_sectors(phi::AbstractVector, k::Integer, Heff::AbstractVe
 
         #Calculate the updated rates of each channel as ‖L_c psi‖²
         rates = zeros(length(channels))
-        for c in 1:eachindex(rates)
+        for c in eachindex(rates)
             L_psi = channels[c](psi)
             rates[c] = real(dot(L_psi, L_psi))
         end
@@ -195,36 +121,37 @@ end
 # Step i runs from t_list[i] − dt to t_list[i]. Returns readout times, observables, sectors, jump times and channels, and the largest Krylov error.
 function Jump_TE_sectors(psi_0::AbstractVector, k_0::Integer, Heff::AbstractVector, Jump_ops::AbstractVector, t_list::AbstractVector{<:Real}, dt::Real;
                          t_save_index=eachindex(t_list), Ops::AbstractVector=[], tol::Real=1e-6, rng::AbstractRNG=Random.default_rng(), on_save=nothing)
-    # The record. At each readout: its time, the observables, the sector.
+    #Initialize data vectors: their time, the observables, the sector.
     times = Float64[]
     obs_t = Vector{Float64}[]
     sector_t = Int[]
-    # At each jump: its time and channel. Over the whole run: the largest Krylov error.
+    # At each jump: the time and channel. Over the whole run: the largest Krylov error.
     jump_t = Float64[]
     jump_ch = Int[]
     krylov_error = Ref(0.0)
-    # The record as it stands when called
+
+    #Records the data at the current readout, for on_save
     record() = (times=times, obs=obs_t, sector=sector_t, jump_times=jump_t, jump_channels=jump_ch, krylov_error=krylov_error[])
 
-    # The start: the state, its sector, and the first draw r
+    #Initialize the state, its sector, and the first draw r
     phi = ComplexF64.(copy(psi_0))
     k = k_0
     r = rand(rng)
 
-    for i in 1:length(t_list)
+    for i in eachindex(t_list)
         t_step_start = t_list[i] - dt
 
-        # 1. EVOLVE: one step dt, collecting this step's jumps as (time since the step's start, channel)
+        #Evolve one step dt with waiting-time method previously defined
         step_jumps = Tuple{Float64,Int}[]
         phi, k, r = _wait_advance_sectors(phi, k, Heff, Jump_ops, dt, r, rng; tol=tol, jumps=step_jumps, krylov_error=krylov_error)
 
-        # 2. JUMPS: store each with its absolute time
+        #Store each jump's time and channel, relative to the step's start
         for (τ, c) in step_jumps
             push!(jump_t, t_step_start + τ)
             push!(jump_ch, c)
         end
 
-        # 3. READOUT: the normalized state, every observable in the current sector k
+        #Readout the normalized state, every observable in the current sector k
         if i in t_save_index
             psi = phi / norm(phi)
             push!(times, t_list[i])

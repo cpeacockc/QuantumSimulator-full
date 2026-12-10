@@ -27,13 +27,20 @@ function XD_sector_hopping end
 function XD_sector_sminus end
 function XD_sector_lowering_light end
 function XD_sector_hopping_light end
+function XD_dense end
 
 #--- MPSKit backend (ext/MK_trajectories_u1.jl)
 function MK_product_u1 end
 function MK_pm_hamiltonian_u1 end
 function MK_pm_op_u1 end
-
-
+function MK_u1_random_psi end
+function MK_dense end
+function MK_u1_Neel end
+function MK_lowering_u1 end
+function MK_propagate_switch end
+function _MK_wait_advance end
+function MK_Jump_TE end
+function QuantumSunH_MK end
 
 ########## Exports ##########
 #Everything defined above is exported, so `using QuantumSimulator` behaves the same way

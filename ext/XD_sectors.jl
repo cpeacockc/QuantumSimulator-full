@@ -77,3 +77,18 @@ function _XD_hop_apply(A::AbstractMatrix,Sm_k::AbstractVector,x::AbstractVector)
     return y
 end
 
+#Sector blocks as one dense 2^N matrix of the dense code: block k+1 maps sector k to sector k+q (q = 0 for H_eff, R, …; q = −1 for a lowering).
+#A block is a matrix, or a function x -> A x (the _light versions), applied to each unit vector of sector k.
+function XD_dense(blocks::AbstractVector,N::Integer;q::Integer=0)
+    M=zeros(ComplexF64,2^N,2^N)
+    for k in 0:1:N
+        if k+q<0 || k+q>N;continue;end
+        cols=XD_sector_index(N,k);rows=XD_sector_index(N,k+q)
+        A=blocks[k+1]
+        if A isa Function
+            A=hcat([A(ComplexF64.((1:1:length(cols)).==j)) for j in 1:1:length(cols)]...)
+        end
+        M[rows,cols]=Matrix(A)
+    end
+    return M
+end
