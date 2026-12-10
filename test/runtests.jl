@@ -606,5 +606,80 @@ end
     @test size(Diag_TE_measure(psi_s,H_Quantum_Ising(Nsmall,hx),t_array,Ops)) == (11,Nsmall)
 end
 
+@testset "Optics: free-space couplings" begin
+    Γ_0=1.0;rng=Xoshiro(1)
+    @test chain_positions(3,2.0)==[[2.0,0,0],[4.0,0,0],[6.0,0,0]]
+    @test square_positions(2,2,1.0) == [[1,1,0],[2,1,0],[1,2,0],[2,2,0]]
+    r=[0.3,-0.2,0.5]
+    @test G_0(r,1.0)≈transpose(G_0(r,1.0))
+    @test G_0(-r,1.0)≈G_0(r,1.0)
+    @test imag(G_0([1e-3,0,0],1.0))≈I(3)/(6π) rtol=1e-5
+
+    #--- broken control: one sign of Eq. (6) flipped fails the small-distance limit
+    G_bad(r,k_0)=exp(1im*k_0*norm(r))/(4π*k_0^2*norm(r)^3)*((k_0^2*norm(r)^2+1im*k_0*norm(r)+1)*I(3)+(-k_0^2*norm(r)^2-3im*k_0*norm(r)+3)*(r*r')/norm(r)^2)
+    @test !isapprox(imag(G_bad([1e-3,0.0,0.0],1.0)),Matrix(1.0I,3,3)/(6π);rtol=1e-5)
+    #--- sweep: the chain against the closed forms, s = k_0 |i-j|
+    
+    for k_0 in (0.05,0.3,2.0)
+        pos=chain_positions(5,1.0)
+        J_perp=J_fs(pos,P_perp,Γ_0,k_0);Γ_perp=Γ_fs(pos,P_perp,Γ_0,k_0);J_par=J_fs(pos,P_par,Γ_0,k_0);Γ_par=Γ_fs(pos,P_par,Γ_0,k_0)
+        for i in 1:1:5, j in 1:1:5
+            if i==j;continue;end
+            s=k_0*abs(i-j)
+            @test J_perp[i,j]≈-(3Γ_0/4)*(cos(s)/s-sin(s)/s^2-cos(s)/s^3) rtol=1e-10
+            @test Γ_perp[i,j]≈(3Γ_0/2)*(sin(s)/s+cos(s)/s^2-sin(s)/s^3) rtol=1e-10
+            @test J_par[i,j]≈-(3Γ_0/2)*(sin(s)/s^2+cos(s)/s^3) rtol=1e-10
+            @test Γ_par[i,j]≈3Γ_0*(sin(s)/s^3-cos(s)/s^2) rtol=1e-10
+        end
+    end
+     #--- sweep: the sum over three polarizations is the trace of G_0, any geometry
+    xyz=([1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0])
+    for k_0 in (0.05,0.3,2.0), pos in (chain_positions(5,1.0),square_positions(3,2,1.0))
+        Γ_sum=sum(Γ_fs(pos,P,Γ_0,k_0) for P in xyz);J_sum=sum(J_fs(pos,P,Γ_0,k_0) for P in xyz)
+        for i in 1:1:length(pos), j in 1:1:length(pos)
+            if i==j;continue;end
+            s=k_0*norm(pos[i]-pos[j])
+            @test Γ_sum[i,j]≈3Γ_0*sin(s)/s rtol=1e-10
+            @test J_sum[i,j]≈-(3Γ_0/2)*cos(s)/s rtol=1e-10
+        end
+    end
+    #--- sweep: rotating and shifting the array with its polarization changes nothing
+    for k_0 in (0.05,0.3,2.0)
+        pos=square_positions(3,2,1.0);P=normalize(randn(rng,3))
+        Q=Matrix(qr(randn(rng,3,3)).Q);shift=randn(rng,3);pos_moved=[Q*r+shift for r in pos]
+        @test J_fs(pos_moved,Q*P,Γ_0,k_0)≈J_fs(pos,P,Γ_0,k_0) rtol=1e-9
+        @test Γ_fs(pos_moved,Q*P,Γ_0,k_0)≈Γ_fs(pos,P,Γ_0,k_0) rtol=1e-9
+        @test J_XY(pos_moved,Q*P,3.0,3.0)≈J_XY(pos,P,3.0,3.0) rtol=1e-9
+    end
+    #--- sweep: structure. J symmetric with zero diagonal; Γ symmetric, Γ_ii = Γ_0, no negative rate
+    for N in 2:1:8, P in (P_perp,P_par,normalize([1.0,0.0,1.0])), k_0 in (2π*0.01,2π*0.05,0.3,2.0)
+        pos=chain_positions(N,1.0);J=J_fs(pos,P,Γ_0,k_0);Γ=Γ_fs(pos,P,Γ_0,k_0)
+        @test J==J' && all(iszero,diag(J))
+        @test Γ==Γ' && all(diag(Γ).==Γ_0)
+        @test minimum(eigvals(Symmetric(Γ)))>-1e-10
+    end
+    #--- the Dicke limit and the toy model: both approached as k_0^2
+    pos=square_positions(3,3,1.0);P=normalize([1.0,0.0,1.0])
+    dicke_gap=[maximum(abs.(Γ_fs(pos,P_perp,Γ_0,k_0).-Γ_sm(9,Γ_0))) for k_0 in (0.1,0.01,0.001)]
+    @test dicke_gap[1]/dicke_gap[2]≈100 rtol=0.1
+    @test dicke_gap[2]/dicke_gap[3]≈100 rtol=0.1
+    toy_gap=[maximum(abs.(J_XY(pos,P,3Γ_0/(4k_0^3),3.0).-J_fs(pos,P,Γ_0,k_0)))/maximum(abs.(J_fs(pos,P,Γ_0,k_0))) for k_0 in (0.1,0.01,0.001)]
+    
+    @test toy_gap[1]/toy_gap[2]≈100 rtol=0.1
+    @test toy_gap[2]/toy_gap[3]≈100 rtol=0.1
+    #--- the project's number and R(0) = N Γ_0
+
+    @test J_fs(chain_positions(6,1.0),P_perp,Γ_0,2π*0.01)[1,2]≈3017.6307 rtol=1e-7
+    N=6;ψ=Product_state(N,"Up");Γ=Γ_fs(chain_positions(N,1.0),P_perp,Γ_0,2π*0.01)
+    @test real(ψ'*Two_Level_H(N,Γ)*ψ)≈N*Γ_0
+    #--- displaced positions: the same seed gives the same draw, σ = 0 the lattice, only the named axes move
+    pos=chain_positions(4,1.0)
+    @test displaced_positions(pos,0.1,Xoshiro(5);axes=1:3)==displaced_positions(pos,0.1,Xoshiro(5);axes=1:3)
+    @test displaced_positions(pos,0.0,Xoshiro(5);axes=1:3)==pos
+    moved=displaced_positions(pos,0.1,Xoshiro(5);axes=1:1)
+    @test all(moved[n][2]==0 && moved[n][3]==0 for n in 1:1:4)
+end
+
+
 
 end

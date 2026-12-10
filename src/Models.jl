@@ -4,18 +4,7 @@ using SparseArrays, LinearAlgebra, Random
 isdefined(@__MODULE__, :pauli_expand) || include(joinpath(@__DIR__,"Pauli_generator.jl"))
 
 
-######## Random GOE matrix ##########
-function H_GOE(N::Int64)
-    R_ = randn(2^N,2^N)
-    R = (1/sqrt(2)) .* (R_ + transpose(R_))
-    return R
-end
-
-######## Random matrix of all 2 body pauli operators ######
-#The same operator as Rand_XYZ further down, term for term; the factor is the one that
-#makes the bandwidth scaling equal to GOE.
-Random_XYZ(N::Int64) = Rand_XYZ(N) .* (2^N / ((N/2)*(3N+1)))
-
+##### STANDARD SPIN CHAINS #####
 
 ########## General Heisenberg/ XYZ-spin chain ###########
 function H_XYZ(N::Int64,J_vec::AbstractVector,X_vec::AbstractVector,Y_vec::AbstractVector,Z_vec::AbstractVector;periodic::Bool=true,spinflag::String="pauli")
@@ -79,10 +68,7 @@ function H_XYZ(N::Int64,J_vec::AbstractVector,X_vec::AbstractVector,Y_vec::Abstr
     return Big_Op
 end
 
-######### Disordered Heisenberg (model for MBL) #########
-H_Disordered_Heisenberg(N::Int64,J::Real,W::Real) = H_XYZ(N,J*ones(3),zeros(N),zeros(N),W .* (rand(N).*2 .-1))
-
-######### A chaotic Ising chain #########
+######### Quantum Ising chain #########
 function H_Quantum_Ising(N::Int64,X_field::Real,Z_field::Real=0.0;periodic::Bool=true,spinflag::String="pauli")
 
     Big_Op = spzeros(2^N,2^N)
@@ -113,6 +99,41 @@ function H_Quantum_Ising(N::Int64,X_field::Real,Z_field::Real=0.0;periodic::Bool
     end
 
     return Big_Op
+end
+
+### Spin wave operator at wavevector k ###
+function Z_wave_op(N::Int64,k::Real)
+    O = spzeros(2^N,2^N)
+    for i in 1:N
+        O += cos(2pi*k*i/N) .* op_create(N,[("Z",i)])
+    end
+    return O
+end
+
+##### RANDOM/DISORDERED MODELS #####
+
+######## Random GOE matrix ##########
+function H_GOE(N::Int64)
+    R_ = randn(2^N,2^N)
+    R = (1/sqrt(2)) .* (R_ + transpose(R_))
+    return R
+end
+
+
+######## Random matrix of all 2 body pauli operators ######
+#Random coupling XYZ with normalization such that the bandwidth scaling equal to GOE.
+Random_XYZ(N::Int64) = Rand_XYZ(N) .* (2^N / ((N/2)*(3N+1)))
+
+######### Disordered Heisenberg (model for MBL) #########
+H_Disordered_Heisenberg(N::Int64,J::Real,W::Real) = H_XYZ(N,J*ones(3),zeros(N),zeros(N),W .* (rand(N).*2 .-1))
+
+#A symmetric matrix of random signs ±1 off the diagonal, 0 on it, drawn from rng
+function random_sign_matrix(N::Integer,rng::AbstractRNG)
+    signs=zeros(N,N)
+    for i in 1:1:N, j in i+1:1:N
+        signs[i,j]=rand(rng,Bool) ? 1.0 : -1.0;signs[j,i]=signs[i,j]
+    end
+    return signs
 end
 
 ######## Various Anderson Models ###########
@@ -231,14 +252,6 @@ function H_Anderson(d::Integer,N::Integer,W::Real,t::Real;h::Union{Nothing, Abst
     end
 end
 
-function Z_wave_op(N::Int64,k::Real)
-    O = spzeros(2^N,2^N)
-    for i in 1:N
-        O += cos(2pi*k*i/N) .* op_create(N,[("Z",i)])
-    end
-    return O
-end
-
 ######## Random hopping chain (off-diagonal disorder) ########
 function H_Random_Hop1D(L::Integer,W::Real,t::Real;periodic::Bool=true)
     h1 = (W/2) .* (rand(L-1).*2 .-1) #random hoppings
@@ -329,7 +342,7 @@ function Rand_Heisenberg(N::Integer;spinflag::String="spin")
     return real(Big_Op)
 end
 
-#=============== Quantum Sun (avalanche) model family ===============#
+### Quantum Sun (avalanche) models ###
 #A chaotic "dot" of N spins coupled to L outer spins, with coupling strength
 #decaying as alpha^u_i along the outer chain. Used as a minimal model for the
 #avalanche instability of many-body localization.
@@ -429,6 +442,25 @@ function QuantumSunH_fixedpower(N::Integer,L::Integer,alpha::Real;core_function=
     return _quantum_sun_return(H,core_full,furthest,core_return,furthest_spin_return)
 end
 
+#Random all-to-all 1- and 2-body XYZ model, unnormalized (can be used as a Quantum Sun dot)
+function Rand_XYZ(N::Integer;spinflag::String="pauli")
+    Big_Op=spzeros(2^N,2^N)
+    for i in 1:N
+        for j in i+1:N
+            for a in 1:3
+                str = zeros(N); str[i]=a; str[j]=a
+                Big_Op += randn() .* pauli_expand(str,spinflag)
+            end
+        end
+        #X and Z fields only: a random Y field would make H complex
+        for a in (1,3)
+            str = zeros(N); str[i]=a
+            Big_Op += randn() .* pauli_expand(str,spinflag)
+        end
+    end
+    return real(Big_Op)
+end
+
 #Dot replaced by a random all-to-all 1- and 2-body XYZ model instead of a GOE matrix.
 #The 1/sqrt(N(3N+1)/2) normalization matches its Frobenius spread to the GOE dot.
 function QuantumSunH_randXYZ(N::Integer,L::Integer,alpha::Real;spinflag::String="spin",
@@ -447,25 +479,6 @@ function QuantumSunH_randXYZ(N::Integer,L::Integer,alpha::Real;spinflag::String=
     core = Rand_XYZ(N) ./ sqrt(N*(3N+1)/2)
     H,core_full,furthest = _quantum_sun_build(N,L,alpha,core,h_i,u_i,connections,spinflag)
     return _quantum_sun_return(H,core_full,furthest,core_return,furthest_spin_return)
-end
-
-#Random all-to-all 1- and 2-body XYZ model, unnormalized (used as a Quantum Sun dot)
-function Rand_XYZ(N::Integer;spinflag::String="pauli")
-    Big_Op=spzeros(2^N,2^N)
-    for i in 1:N
-        for j in i+1:N
-            for a in 1:3
-                str = zeros(N); str[i]=a; str[j]=a
-                Big_Op += randn() .* pauli_expand(str,spinflag)
-            end
-        end
-        #X and Z fields only: a random Y field would make H complex
-        for a in (1,3)
-            str = zeros(N); str[i]=a
-            Big_Op += randn() .* pauli_expand(str,spinflag)
-        end
-    end
-    return real(Big_Op)
 end
 
 ######## Ultrametric model ########
@@ -495,12 +508,3 @@ function UltraMetric_H(N::Integer,L::Integer,alpha::Real,J::Real)
     return Big_Op, core
 end
 
-######## All-to-all raising/lowering coupling ########
-#Unvalidated
-function Two_Level_H(N::Integer,J::AbstractMatrix;spinflag::String="pauli")
-    Big_Op = spzeros(ComplexF64,2^N,2^N)
-    for n in 1:N, m in 1:N
-        Big_Op += J[n,m] .* (op_create(N,[("+",n)];flag=spinflag) * op_create(N,[("-",m)];flag=spinflag))
-    end
-    return Big_Op
-end

@@ -1,6 +1,6 @@
 module QuantumSimulator
 
-using LinearAlgebra, SparseArrays, Statistics, Random
+using LinearAlgebra, SparseArrays, Statistics, Random, KrylovKit
 
 #Load the whole library in dependency order.
 #
@@ -13,11 +13,27 @@ using LinearAlgebra, SparseArrays, Statistics, Random
 #lanczos_bn_inplace!; loading it the other way round includes Lanczos_functions twice.
 
 include("Pauli_generator.jl")    #operators, product states
-include("Models.jl")             #Hamiltonians
+include("Models.jl")             #Hamiltonians/models
 include("Time_evolution.jl")     #Schrodinger / Heisenberg evolution
 include("Lanczos_functions.jl")  #Krylov / operator growth
 include("Measurements.jl")       #level statistics, spectral functions
+include("Optics.jl")             #quantum optics specific models and builders
+include("Open_systems.jl")       #open systems (e.g. quantum optics) simulations
 include("Lanczos_statistics.jl") #disorder statistics of the b_n, LIOMs
+
+#--- XDiag backend (ext/XD_sectors.jl)
+function XD_sector_index end
+function XD_sector_hopping end
+function XD_sector_sminus end
+function XD_sector_lowering_light end
+function XD_sector_hopping_light end
+
+#--- MPSKit backend (ext/MK_trajectories_u1.jl)
+function MK_product_u1 end
+function MK_pm_hamiltonian_u1 end
+function MK_pm_op_u1 end
+
+
 
 ########## Exports ##########
 #Everything defined above is exported, so `using QuantumSimulator` behaves the same way
