@@ -71,6 +71,21 @@ end
     @test !isapprox(MK_dense(MK_lowering_u1(reverse(c),N)),dense_lowering(c,N);atol=1e-3) #broken control
 end
 
+@testset "MK_dicke_u1" begin
+    k=2
+    #by hand: equal amplitude on every dense state with k excited (the dense code stores excited as bit 0, so N − count_ones(i − 1) atoms are excited)
+    dicke=zeros(ComplexF64,2^N)
+    for i in 1:1:2^N
+        if N-count_ones(i-1)==k
+            dicke[i]=1/sqrt(binomial(N,k))
+        end
+    end
+    ψ=MK_dicke_u1(N,k)
+    @test MK_dense(ψ)≈dicke atol=1e-12
+    @test maximum(TensorKit.dim(left_virtualspace(ψ,n)) for n in 1:1:N)<=k+1 #one state per excitation number to the left
+    @test !isapprox(MK_dense(MK_dicke_u1(N,k-1)),dicke;atol=1e-3) #broken control: one excitation fewer
+end
+
 @testset "MK_propagate_switch" begin
     #H_eff = J − (i/2)Γ with J Hermitian and Γ positive semidefinite, random
     J=randn(rng,ComplexF64,N,N);J=(J+J')/2
@@ -204,3 +219,4 @@ end
     @test Op_Norm(H_MK)≈Op_Norm(H_dense) rtol=1e-12
     @test !isapprox(Op_Norm(H_MK),norm(H_dense);rtol=1e-3) #broken control: the norm without 1/sqrt(2^N)
 end
+

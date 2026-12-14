@@ -41,6 +41,19 @@ end
 #The Néel state as an MPS with U(1): odd atoms excited, even atoms ground (as the dense Product_state(N,"Neel"))
 MK_u1_Neel(N::Integer)=MK_product_u1([isodd(n) for n in 1:1:N])
 
+#The Dicke state |S = N/2, M = k − N/2> as a U(1) MPS: (S-)^(N−k) on the fully excited state, normalized, with S- = Σ_n σ-_n.
+#A bond holds one state per number of excitations to its left, so it never exceeds k + 1 states and each compression is exact. Returns a normalized FiniteMPS.
+function MK_dicke_u1(N::Integer,k::Integer;trunc=trunctol(;rtol=1e-12))
+    #START: every atom excited
+    ψ=MK_product_u1(trues(N))
+    #LOWER N − k times with S-, compressing (SVD, dropping only singular values below trunc) and normalizing after each, so the norm never grows like a factorial
+    S_minus=MK_lowering_u1(ones(N),N)
+    for _ in 1:1:N-k
+        ψ=changebonds!(S_minus*ψ,SvdCut(;trunc=trunc);normalize=true)
+    end
+    return ψ
+end
+
 #A random normalised MPS of N atoms with k excited, U(1)-symmetric, with about χ states per bond
 function MK_u1_random_psi(N::Integer,k::Integer,χ::Integer;rng::AbstractRNG=Random.default_rng())
     V,_=_MK_u1_qubit()

@@ -43,6 +43,7 @@ function MK_Jump_TE end
 function QuantumSunH_MK end
 function Sz_site_MK end
 function _MK_mpo_adjoint end
+function MK_dicke_u1 end
 
 ########## Exports ##########
 #Everything defined above is exported, so `using QuantumSimulator` behaves the same way
