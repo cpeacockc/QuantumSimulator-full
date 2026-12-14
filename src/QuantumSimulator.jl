@@ -1,7 +1,9 @@
 module QuantumSimulator
 
 using LinearAlgebra, SparseArrays, Statistics, Random, KrylovKit
-
+#KrylovKit exports a type Lanczos (its algorithm). Our Lanczos (the b_n, src/Lanczos_functions.jl) is a function of its own, declared here
+#before any include, so Julia does not read it as a new constructor of KrylovKit's type. Inside the package, KrylovKit's algorithm is KrylovKit.Lanczos.
+function Lanczos end
 #Load the whole library in dependency order.
 #
 #   using QuantumSimulator
@@ -44,6 +46,7 @@ function QuantumSunH_MK end
 function Sz_site_MK end
 function _MK_mpo_adjoint end
 function MK_dicke_u1 end
+function MK_trunc end
 
 ########## Exports ##########
 #Everything defined above is exported, so `using QuantumSimulator` behaves the same way

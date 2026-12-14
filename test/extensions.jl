@@ -220,3 +220,37 @@ end
     @test !isapprox(Op_Norm(H_MK),norm(H_dense);rtol=1e-3) #broken control: the norm without 1/sqrt(2^N)
 end
 
+@testset "MK_trunc, L_n for MPOs" begin
+    #MK_trunc: cutoff 0 is truncrank alone; a cutoff adds truncerror with rtol = sqrt(cutoff)
+    @test MK_trunc(maxdim=4,cutoff=0.0)==truncrank(4)
+    @test MK_trunc(maxdim=4,cutoff=0.25)==truncrank(4)&truncerror(;rtol=0.5)
+    #[H,O] against the dense commutator, uncut: O = S^z_4 (Hermitian, n = 2), then O = [H,S^z_4] (anti-Hermitian, n = 3)
+    H_MK=QuantumSunH_MK(3,5,0.7;seed=1);Sz_MK=Sz_site_MK(4,8)
+    H_dense=Matrix(QuantumSunH(3,5,0.7;seed=1))
+    str=zeros(8);str[4]=3;Sz_dense=Matrix(pauli_expand(str,"spin"))
+    LSz_MK=L_n(Sz_MK,H_MK,2;trunc=notrunc())
+    LSz_dense=H_dense*Sz_dense-Sz_dense*H_dense
+    @test dense_up_first(LSz_MK)≈LSz_dense atol=1e-10
+    @test dense_up_first(L_n(LSz_MK,H_MK,3;trunc=notrunc()))≈H_dense*LSz_dense-LSz_dense*H_dense atol=1e-10
+    #the production cut with a cap above every bond (8 sites: at most 4^4 = 256) and cutoff 0 drops nothing
+    @test dense_up_first(L_n(Sz_MK,H_MK,2;trunc=MK_trunc(maxdim=300,cutoff=0.0)))≈LSz_dense atol=1e-10
+    #broken controls: the wrong parity gives the anticommutator HO + OH; a bond of 1 cuts HO
+    @test !isapprox(dense_up_first(L_n(Sz_MK,H_MK,3;trunc=notrunc())),LSz_dense;atol=1e-3)
+    @test !isapprox(dense_up_first(L_n(Sz_MK,H_MK,2;trunc=MK_trunc(maxdim=1,cutoff=0.0))),LSz_dense;atol=1e-3)
+end
+
+@testset "Lanczos for MPOs" begin
+    #b_n of S^z_4 against the dense Lanczos, 30 steps at N = 8: uncut, and at the production cap with cutoff 0 (every bond of 8 sites is at most 4^4 = 256)
+    H_MK=QuantumSunH_MK(3,5,0.7;seed=1);Sz_MK=Sz_site_MK(4,8)
+    H_dense=Matrix(QuantumSunH(3,5,0.7;seed=1))
+    str=zeros(8);str[4]=3;Sz_dense=real(Matrix(pauli_expand(str,"spin")))
+    b_dense=Lanczos(Sz_dense,H_dense,30)
+    @test maximum(abs.(Lanczos(Sz_MK,H_MK,30;trunc=notrunc())-b_dense))<1e-10
+    bonds=[]
+    @test maximum(abs.(Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=300,cutoff=0.0),bonds=bonds)-b_dense))<1e-10
+    #the bond record: O_0 .. O_29, 7 cuts each
+    @test length(bonds)==30
+    @test all(length.(bonds).==7)
+    #broken control: a cap of 4 cuts the Krylov operators
+    @test maximum(abs.(Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0))-b_dense))>1e-3
+end
