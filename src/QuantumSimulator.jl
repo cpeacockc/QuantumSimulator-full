@@ -41,6 +41,8 @@ function MK_propagate_switch end
 function _MK_wait_advance end
 function MK_Jump_TE end
 function QuantumSunH_MK end
+function Sz_site_MK end
+function _MK_mpo_adjoint end
 
 ########## Exports ##########
 #Everything defined above is exported, so `using QuantumSimulator` behaves the same way

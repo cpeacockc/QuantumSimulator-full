@@ -1,13 +1,23 @@
 # Spin models as MPOs with MPSKit, on plain sites ℂ^2 (no symmetry): the quantum sun and its S^z probes.
 # Spin up first (state 1 = S^z = +1/2), as in pauli_expand: no perm here, unlike MK_trajectories_u1.jl.
-
 #A FiniteMPOHamiltonian as a plain FiniteMPO, compressed: SVD each bond and drop the singular values below trunc.
+
 function _MK_compress(H::FiniteMPOHamiltonian,trunc)
     #CONVERT: MPSKit stores each site of H as a block tensor (one block per open term); make each one a plain tensor
     W_plain=[convert(TensorMap,W) for W in parent(H)]
     O=FiniteMPO(W_plain)
     #COMPRESS
     return changebonds!(O,SvdCut(;trunc=trunc))
+end
+
+#S^z = σ^z/2 on one site of N plain sites ℂ^2, identity elsewhere, as a compressed FiniteMPO (bond 1): the probe of the operator Lanczos.
+function Sz_site_MK(site::Integer,N::Integer)
+    #TERM: S^z on the one site
+    Sz=TensorMap(Float64[0.5 0;0 -0.5],ℂ^2←ℂ^2)
+    term=(site,)=>Sz
+    #ASSEMBLE and COMPRESS: MPSKit carries bond 2 (S^z not placed yet / placed); the compression leaves bond 1
+    H_term=FiniteMPOHamiltonian(fill(ℂ^2,N),term)
+    return _MK_compress(H_term,trunctol(;rtol=1e-12))
 end
 
 #The quantum sun as a compressed FiniteMPO on core+L plain sites ℂ^2, S = σ/2 (Phys. Rev. Research 6, 023030 (2024), Eq. (1), journal version):

@@ -165,3 +165,42 @@ end
     #broken control: another seed's trajectory
     @test mps.jump_times!=run_sectors(1).jump_times
 end
+
+
+#=============== MPSKit, closed systems (ext/MK_models.jl, ext/MK_closed.jl) ===============#
+#MK_dense reads each site excited first (perm = [2,1]); on the plain spin-up-first sites of MK_models.jl that flips every spin,
+#which turns basis index b into 2^N-1-b: undone by reading the matrix backwards in both indices
+dense_up_first(O)=MK_dense(O)[end:-1:1,end:-1:1]
+
+@testset "QuantumSunH_MK" begin
+    for (core,L) in [(3,3),(3,5),(5,3)]
+        for alpha in [0.4,0.9]
+            @test dense_up_first(QuantumSunH_MK(core,L,alpha;seed=1))≈Matrix(QuantumSunH(core,L,alpha;seed=1)) atol=1e-10
+        end
+    end
+    @test !isapprox(dense_up_first(QuantumSunH_MK(3,5,0.7;seed=1)),Matrix(QuantumSunH(3,5,0.7;seed=2));atol=1e-3) #broken control: the next seed
+end
+
+@testset "Sz_site_MK" begin
+    N_sun=8
+    for site in [1,4,8]
+        str=zeros(N_sun);str[site]=3
+        @test dense_up_first(Sz_site_MK(site,N_sun))≈Matrix(pauli_expand(str,"spin")) atol=1e-12
+    end
+    str=zeros(N_sun);str[5]=3
+    @test !isapprox(dense_up_first(Sz_site_MK(4,N_sun)),Matrix(pauli_expand(str,"spin"));atol=1e-3) #broken control: the neighbouring site
+end
+
+@testset "_MK_mpo_adjoint, Op_Norm" begin
+    #a real, non-Hermitian operator: H S^z_4, whose adjoint is S^z_4 H
+    H_MK=QuantumSunH_MK(3,5,0.7;seed=1);Sz_MK=Sz_site_MK(4,8)
+    H_dense=Matrix(QuantumSunH(3,5,0.7;seed=1))
+    str=zeros(8);str[4]=3;Sz_dense=Matrix(pauli_expand(str,"spin"))
+    HSz_MK=H_MK*Sz_MK
+    @test dense_up_first(QuantumSimulator._MK_mpo_adjoint(HSz_MK))≈(H_dense*Sz_dense)' atol=1e-10
+    @test !isapprox(dense_up_first(HSz_MK),(H_dense*Sz_dense)';atol=1e-3) #broken control: H S^z is not its own adjoint
+    #the norm: by hand ||S^z|| = 1/2; the dense Op_Norm of H
+    @test Op_Norm(Sz_MK)≈0.5 atol=1e-12
+    @test Op_Norm(H_MK)≈Op_Norm(H_dense) rtol=1e-12
+    @test !isapprox(Op_Norm(H_MK),norm(H_dense);rtol=1e-3) #broken control: the norm without 1/sqrt(2^N)
+end

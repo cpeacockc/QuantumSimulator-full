@@ -123,3 +123,9 @@ J_fs(R::AbstractVector,P::AbstractVector,Γ_0::Real,k_0::Real)=[i==j ? 0.0 : -(3
 #J_ij = A (1 − 3cos²θ_ij)/r_ij^α, θ_ij the angle between R[i] − R[j] and the real unit polarization P; J_ii = 0. 
 #At α = 3 and A = 3Γ_0/(4(k_0 d)³), lengths in units of d, it is the 1/r³ term of J_fs.
 J_XY(R::AbstractVector,P::AbstractVector,A::Real,α::Real)=[i==j ? 0.0 : A*(1-3*(dot(R[i]-R[j],P)/norm(R[i]-R[j]))^2)/norm(R[i]-R[j])^α for i in 1:1:length(R), j in 1:1:length(R)]
+
+#the Dicke state |S = N/2, M = k − N/2>: equal amplitude on every basis state of sector k
+function dicke_state(N,k)
+    D=binomial(N,k)
+    return fill(1/sqrt(D),D)
+end
