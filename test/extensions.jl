@@ -14,6 +14,13 @@ c=randn(rng,ComplexF64,N)
     @test sort(reduce(vcat,[XD_sector_index(N,k) for k in 0:1:N]))==collect(1:1:2^N) #the sectors split the 2^N states
 end
 
+@testset "XD_sector_occupations" begin
+    occupation=XD_sector_occupations(N);Δ=randn(Xoshiro(2),N)
+    blocks=[Diagonal(occupation[k+1]*Δ) for k in 0:1:N] #Σ_n Δ_n σ+_n σ-_n, sector by sector
+    @test XD_dense(blocks,N)≈dense_hopping(Matrix(Diagonal(Δ)),N) atol=1e-12
+    @test !isapprox(XD_dense(blocks,N),dense_hopping(Matrix(Diagonal(reverse(Δ))),N);atol=1e-3) #broken control: atoms reversed
+end
+
 @testset "XD_sector_hopping, XD_dense" begin
     @test XD_dense(XD_sector_hopping(A,N),N)≈dense_hopping(A,N) atol=1e-12
     @test !isapprox(XD_dense(XD_sector_hopping(transpose(A),N),N),dense_hopping(A,N);atol=1e-3) #broken control: n and m swapped
@@ -253,4 +260,8 @@ end
     @test all(length.(bonds).==7)
     #broken control: a cap of 4 cuts the Krylov operators
     @test maximum(abs.(Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0))-b_dense))>1e-3
+        #on_step: called after every step with the b_n so far
+    lengths=Int[]
+    Lanczos(Sz_MK,H_MK,10;trunc=notrunc(),on_step=b->push!(lengths,length(b)))
+    @test lengths==collect(3:1:10)
 end

@@ -54,7 +54,7 @@ end
 #Operator Lanczos coefficients of the probe under H, both FiniteMPOs; each new Krylov operator is cut to trunc (e.g. MK_trunc(maxdim=300,cutoff=0.0)).
 #A_n = [H,O_(n-1)] - b_(n-1) O_(n-2), b_n = ||A_n|| before the cut, O_n = cut(A_n)/b_n (arXiv:2510.26920 v4, Eq. (A1); its b_n is our b_(n-1)).
 #Returns b = [1, b_1, ..., b_(Nsteps-1)], b[1] = 1 the placeholder b_0 as the dense Lanczos; bonds, if an empty Vector is passed, receives the bond dimensions of every O_n kept.
-function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Union{Nothing,Vector}=nothing)
+function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Union{Nothing,Vector}=nothing,on_step=nothing)
     cut=SvdCut(;trunc=trunc)
     #START: O_0 the normalized probe; b_1 = ||[H,O_0]||, O_1 = [H,O_0]/b_1
     Probe/=Op_Norm(Probe)
@@ -76,6 +76,10 @@ function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Unio
         O_prev=O_now
         O_now=O_next
         push!(b,b_new)
+        #SAVE: hand the b_n so far to on_step (a function of b, e.g. one writing them to file), so a run stopped early keeps them
+        if on_step!==nothing
+            on_step(b)
+        end
     end
     return b
 end
