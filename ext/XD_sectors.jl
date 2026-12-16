@@ -5,6 +5,16 @@
 #(1-p[s]) turns XDiag's "1 = up" into the dense code's "1 = down" 
 XD_sector_index(N::Integer,k::Integer)=[1+sum((1-p[s])*2^(s-1) for s in 1:1:N) for p in Spinhalf(N,k)]
 
+#Which atoms are excited in each state of sector k, in XDiag's order (the order of XD_sector_hopping's blocks): entry k+1 a C(N,k)×N Bool matrix, row a = state a, column n = atom n
+#The on-site energies Σ_n Δ_n σ+_n σ-_n in sector k are then the diagonal occupation[k+1]*Δ
+function XD_sector_occupations(N::Integer)
+    occupation=Vector{Matrix{Bool}}(undef,N+1)
+    for k in 0:1:N
+        occupation[k+1]=Matrix{Bool}(reduce(vcat,[collect(p)' for p in Spinhalf(N,k)]))
+    end
+    return occupation
+end
+
 #Turn an XDiag operator back to Julia sparse format
 function _XD_sparse(ops::OpSum,block::Spinhalf)
     m=coo_matrix(ops,block)

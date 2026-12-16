@@ -25,6 +25,7 @@ include("Lanczos_statistics.jl") #disorder statistics of the b_n, LIOMs
 
 #--- XDiag backend (ext/XD_sectors.jl)
 function XD_sector_index end
+function XD_sector_occupations end
 function XD_sector_hopping end
 function XD_sector_sminus end
 function XD_sector_lowering_light end
