@@ -264,4 +264,32 @@ end
     lengths=Int[]
     Lanczos(Sz_MK,H_MK,10;trunc=notrunc(),on_step=b->push!(lengths,length(b)))
     @test lengths==collect(3:1:10)
+        #overlaps and discarded: the record leaves the b_n bit-equal, uncut (cap 300) and cut (cap 4)
+    overlaps=[];discarded=[]
+    @test Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=300,cutoff=0.0),overlaps=overlaps,discarded=discarded)==Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=300,cutoff=0.0))
+    overlaps_cut=[];discarded_cut=[]
+    @test Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0),overlaps=overlaps_cut,discarded=discarded_cut)==Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0))
+    #uncut: O_0 .. O_29, row n+1 holds (O_j|O_n) for j = n mod 2, .., n (div(n,2)+1 entries); the earlier O_j are orthogonal to O_n, ||O_n||^2 = 1, nothing discarded
+    @test length.(overlaps)==[div(n,2)+1 for n in 0:1:29]
+    @test maximum(abs(o) for row in overlaps for o in row[1:end-1])<1e-10
+    @test maximum(abs(row[end]-1) for row in overlaps)<1e-10
+    @test length(discarded)==30
+    @test maximum(abs.(discarded))<1e-10
+    #cut: the diagonal is 1 minus the discarded weight, which is >= 0 and shows; broken control: the earlier O_j are no longer orthogonal to O_n
+    @test maximum(abs(real(overlaps_cut[i][end])-(1-discarded_cut[i])) for i in 1:1:30)<1e-12
+    @test minimum(discarded_cut)>-1e-12
+    @test maximum(discarded_cut)>1e-3
+    @test maximum(abs(o) for row in overlaps_cut for o in row[1:end-1])>1e-3
+        #overlaps_uncut, (O_j|A_n) with A_n before its cut: the b_n stay bit-equal; uncut, (O_n|A_n) = b_n (b_0 = 1, the normalized probe) and the earlier O_j are orthogonal to A_n
+    overlaps_A=[];overlaps_A_cut=[];overlaps_W_cut=[]
+    b_uncut=Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=300,cutoff=0.0),overlaps_uncut=overlaps_A)
+    @test b_uncut==Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=300,cutoff=0.0))
+    @test length.(overlaps_A)==[div(n,2)+1 for n in 0:1:29]
+    @test maximum(abs(overlaps_A[i][end]-b_uncut[i]) for i in 1:1:30)<1e-10
+    @test maximum(abs(o) for row in overlaps_A for o in row[1:end-1])<1e-10
+    #cut: MPSKit's cut is a projection, so (O_n|A_n) = (cut A_n|A_n)/b_n = b_n ||O_n||^2; broken control: the earlier O_j are no longer orthogonal to A_n
+    b_cut=Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0),overlaps=overlaps_W_cut,overlaps_uncut=overlaps_A_cut)
+    @test b_cut==Lanczos(Sz_MK,H_MK,30;trunc=MK_trunc(maxdim=4,cutoff=0.0))
+    @test maximum(abs(overlaps_A_cut[i][end]-b_cut[i]*overlaps_W_cut[i][end]) for i in 1:1:30)<1e-10
+    @test maximum(abs(o) for row in overlaps_A_cut for o in row[1:end-1])>1e-3
 end

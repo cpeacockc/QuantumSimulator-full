@@ -51,20 +51,55 @@ function _MK_record_bonds!(bonds,O::FiniteMPO)
     push!(bonds,bond_dims)
 end
 
+#Append O = O_n to kept; to overlaps the Hilbert-Schmidt overlaps (O_j|O_n) = tr(O_j† O_n)/2^N, and to overlaps_uncut the overlaps (O_j|A_n)/2^N with A_n the operator
+#before its cut (O_n = cut(A_n)/b_n), over every kept O_j of the same parity, j = n mod 2, .., n-2, n (oldest first; the last are ||O_n||^2 and (O_n|A_n)). kept[i] = O_(i-1).
+#Together they give the Gram matrix and the Liouvillian in the kept basis for an ex-post reorthogonalization (Dargel et al., arXiv:1203.2523 v3, Sec. IV, Eqs. (17)-(18)).
+#Does nothing when both are nothing.
+function _MK_record_overlaps!(overlaps,overlaps_uncut,kept,O::FiniteMPO,A::FiniteMPO)
+    if overlaps===nothing && overlaps_uncut===nothing
+        return nothing
+    end
+    push!(kept,O)
+    N=length(O)
+    same_parity=kept[mod1(length(kept),2):2:end] #O_n is kept[n+1]: indices 1, 3, .. for even n; 2, 4, .. for odd n
+    if overlaps!==nothing
+        push!(overlaps,[dot(O_j,O)/2^N for O_j in same_parity]) #MPSKit's dot(A,B) = tr(A† B), as in Op_Norm
+    end
+    if overlaps_uncut!==nothing
+        push!(overlaps_uncut,[dot(O_j,A)/2^N for O_j in same_parity])
+    end
+end
+
+#Append the weight the last cut removed from O = O_n = cut(A_n)/||A_n||: 1 - ||O_n||^2 = (sum of the dropped s^2)/||A_n||^2
+#The cut of HO inside L_n is not counted. Does nothing when discarded is nothing.
+function _MK_record_discarded!(discarded,O::FiniteMPO)
+    if discarded===nothing
+        return nothing
+    end
+    push!(discarded,1-Op_Norm(O)^2)
+end
+
 #Operator Lanczos coefficients of the probe under H, both FiniteMPOs; each new Krylov operator is cut to trunc (e.g. MK_trunc(maxdim=300,cutoff=0.0)).
 #A_n = [H,O_(n-1)] - b_(n-1) O_(n-2), b_n = ||A_n|| before the cut, O_n = cut(A_n)/b_n (arXiv:2510.26920 v4, Eq. (A1); its b_n is our b_(n-1)).
 #Returns b = [1, b_1, ..., b_(Nsteps-1)], b[1] = 1 the placeholder b_0 as the dense Lanczos; bonds, if an empty Vector is passed, receives the bond dimensions of every O_n kept.
-function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Union{Nothing,Vector}=nothing,on_step=nothing)
+#overlaps, overlaps_uncut and discarded, if empty Vectors are passed, receive per O_n (O_0 first) its overlaps with the earlier O_j of its parity, those of A_n before its cut
+#(_MK_record_overlaps!; every O_n then stays in memory), and the weight its cut removed (_MK_record_discarded!). None changes the b_n.
+function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Union{Nothing,Vector}=nothing,on_step=nothing,overlaps::Union{Nothing,Vector}=nothing,overlaps_uncut::Union{Nothing,Vector}=nothing,discarded::Union{Nothing,Vector}=nothing)
     cut=SvdCut(;trunc=trunc)
+    kept=[] #every O_n, filled only when overlaps or overlaps_uncut is given
     #START: O_0 the normalized probe; b_1 = ||[H,O_0]||, O_1 = [H,O_0]/b_1
     Probe/=Op_Norm(Probe)
     b=Float64[1]
     O_prev=changebonds(Probe,cut)
     _MK_record_bonds!(bonds,O_prev)
+    _MK_record_overlaps!(overlaps,overlaps_uncut,kept,O_prev,Probe)
+    _MK_record_discarded!(discarded,O_prev)
     commutator=L_n(O_prev,H,2;trunc=trunc)
     push!(b,Op_Norm(commutator))
     O_now=changebonds(commutator,cut)/b[2]
     _MK_record_bonds!(bonds,O_now)
+    _MK_record_overlaps!(overlaps,overlaps_uncut,kept,O_now,commutator)
+    _MK_record_discarded!(discarded,O_now)
     #RECURSION: at array index n, O_now = O_(n-2) and O_prev = O_(n-3); A = [H,O_now] - b_(n-2) O_prev is A_(n-1), stored as b[n] = b_(n-1)
     for n in 3:1:Nsteps
         commutator=L_n(O_now,H,n;trunc=trunc)
@@ -73,10 +108,12 @@ function Lanczos(Probe::FiniteMPO,H::FiniteMPO,Nsteps::Integer;trunc,bonds::Unio
         b_new=Op_Norm(A)
         O_next=changebonds(A,cut)/b_new
         _MK_record_bonds!(bonds,O_next)
+        _MK_record_overlaps!(overlaps,overlaps_uncut,kept,O_next,A)
+        _MK_record_discarded!(discarded,O_next)
         O_prev=O_now
         O_now=O_next
         push!(b,b_new)
-        #SAVE: hand the b_n so far to on_step (a function of b, e.g. one writing them to file), so a run stopped early keeps them
+        #SAVE: hand the b_n so far to on_step (a function of b, e.g. one writing them to file), so a run stopped early keeps them; the records are filled to this step already
         if on_step!==nothing
             on_step(b)
         end
